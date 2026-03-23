@@ -1,0 +1,502 @@
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { ArrowBigRight, Building, Check, CheckCircle, ChevronDown, ChevronUp, Info, PlusCircle, UserIcon } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { FormProvider, useForm, type SubmitHandler } from 'react-hook-form'
+
+import ButtonsActionForm from '~/components/customs/buttons-action-form/buttons-action-form'
+import { CustomDialog, CustomDialogContent, CustomDialogHeader, CustomDialogTitle } from '~/components/customs/cus-dialog'
+import { CustomInput } from '~/components/customs/cus-input'
+import { CustomLabel } from '~/components/customs/cus-label'
+import { CustomTextarea } from '~/components/customs/cus-textarea'
+import { useTrans } from '~/hooks/use-trans'
+import { toastSuccess } from '~/libs/toast.lib'
+import { useAuthStore } from '~/stores/auth.store'
+
+import { customerCatalogApi } from '~/features/customers/cr-customer-catalog/cr-customer-catalog.api'
+import { type CustomerCatalogFormType } from '~/features/customers/cr-customer-catalog/cr-customer-catalog.schema'
+import { Input } from '~/shadcn/input'
+import { SampleDetailsTable } from '../receipt-list/columns'
+import { receiptApi } from '../receipt.api'
+import { customerSchemaTest } from '../_components/shema'
+import { queryClient } from '~/config/query-client.config'
+import { useDialogConfirmStore } from '~/stores/dialog-confirm.store'
+import type { SampleReciveDetailsResType } from '../receipt.type'
+import FormReceipt from '../_components/form-receipt'
+import { CustomButton } from '~/components/customs/cus-button'
+import { useEnterAsTab } from '~/hooks/use-enter-as-tap'
+
+interface ReceiptEditProps {
+    open: boolean
+    setOpen: (open: boolean) => void
+    receiptId: number
+    customerId: number
+    isView?: boolean
+    isApprove?: boolean
+}
+
+export default function ReceiptEdit({
+    open,
+    customerId,
+    setOpen,
+    receiptId,
+    isView = false,
+    isApprove = false
+}: ReceiptEditProps) {
+    const t = useTrans()
+    const { info } = useAuthStore()
+    const formRef = useRef<HTMLFormElement>(null)
+    const { openConfirm } = useDialogConfirmStore()
+    const [showCustomerInfo, setShowCustomerInfo] = useState(false)
+
+    // Form Customer
+    const form = useForm({
+        resolver: zodResolver(customerSchemaTest()),
+        mode: 'onChange'
+    })
+
+    const {
+        register,
+        formState: { errors },
+        setValue,
+        getValues,
+        clearErrors,
+        watch
+    } = form
+
+    // State
+    const [customers, setCustomers] = useState<any[]>([])
+    const [showCustomerResults, setShowCustomerResults] = useState(false)
+    const [selectedCustomer, setSelectedCustomer] = useState<any>(null)
+    const [isEditingCustomer, setIsEditingCustomer] = useState(false)
+    const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+    // Receipt Data State
+    const [currentSamples, setCurrentSamples] = useState<any[]>([])
+    const actionRef = useRef<'save' | 'saveAndApprove' | 'approve'>('save')
+
+    // ...
+
+    const onSubmit: SubmitHandler<CustomerCatalogFormType> = (data) => {
+        // ... (data processing)
+        const currentAction = actionRef.current
+        
+        let newStatus = allSample?.serviceQuotation?.isActived || 3
+        if (currentAction === 'saveAndApprove' || currentAction === 'approve' || isApprove) {
+            newStatus = 4 // SAMPLE_APPROVED
+        }
+        
+        // ...
+    }
+
+    const handleUpdateStatus = async (e: FormEvent<HTMLFormElement>) => {
+        e.preventDefault()
+        const isValid = await form.trigger()
+        if (!isValid) {
+             const firstErrorField = Object.keys(form.formState.errors)[0]
+            if (firstErrorField) {
+                document.querySelector(`[name="${firstErrorField}"]`)?.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'center'
+                })
+            }
+            return
+        }
+
+        const currentAction = actionRef.current
+        const isApproveAction = currentAction === 'approve' || currentAction === 'saveAndApprove' || isApprove
+
+        openConfirm({
+            // ... (dialog props)
+            onConfirm: () => form.handleSubmit(onSubmit)()
+        })
+    }
+
+    // ...
+
+    // Buttons
+                                            onClick: () => {
+                                                  setSaveAction('approve')
+                                                  actionRef.current = 'approve'
+                                              }
+    // ...
+                                            onClick: () => {
+                                                  setSaveAction('saveAndApprove')
+                                                  actionRef.current = 'saveAndApprove'
+                                              }
+    // ...
+                            onSubmit={() => {
+                                setSaveAction('save')
+                                actionRef.current = 'save'
+                            }}
+
+
+    // Cleanup on close
+    useEffect(() => {
+        if (!open) {
+            form.reset()
+            setCustomers([])
+            setShowCustomerResults(false)
+            setSelectedCustomer(null)
+            setIsEditingCustomer(false)
+            setCurrentSamples([])
+            setSaveAction('save')
+        }
+    }, [open, form])
+
+    const { data: allSample } = useQuery({
+        queryKey: ['receipt-get-by-id', receiptId],
+        queryFn: () => receiptApi.getById(receiptId),
+        enabled: !!receiptId
+    })
+
+    useEffect(() => {
+        const loadCustomer = async () => {
+            try {
+                if (open && customerId) {
+                    const res = await customerCatalogApi.getById(customerId)
+                    if (res) {
+                        handleSelectCustomer(res)
+                    } else {
+                    }
+                }
+                // Mock: search by phone from receipt
+            } catch (e) {
+                console.error(e)
+            }
+        }
+        loadCustomer()
+    }, [open, customerId])
+
+    useEffect(() => {
+        form.setValue('srCode', allSample?.srCode ?? '')
+        form.setValue('issueDate', allSample?.srIssueDate ?? 0)
+        form.setValue('receivedDate', allSample?.srReceivedDate ?? 0)
+        if (allSample && allSample?.sampleReciveDetails.length > 0) {
+            setCurrentSamples(allSample?.sampleReciveDetails)
+        }
+    }, [allSample])
+
+    console.log('currentSamples', currentSamples)
+
+    // Customer Handlers (Copy logic from QuotationAdd)
+    const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const value = e.target.value
+        setValue('telContact', value)
+
+        if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current)
+
+        if (!value) {
+            setCustomers([])
+            setShowCustomerResults(false)
+            setSelectedCustomer(null)
+            setIsEditingCustomer(false)
+            return
+        }
+
+        if (selectedCustomer || getValues('fullName')) {
+            setSelectedCustomer(null)
+            setIsEditingCustomer(false)
+            setValue('fullName', '')
+            // Clear other fields...
+        }
+
+        searchTimeoutRef.current = setTimeout(async () => {
+            try {
+                const res = await customerCatalogApi.getAll({
+                    pageNumber: 1,
+                    pageSize: 20,
+                    search: value,
+                    isActived: 1
+                })
+                if (res && res.items) {
+                    setCustomers(res.items)
+                    setShowCustomerResults(true)
+                }
+            } catch (error) {
+                console.error(error)
+            }
+        }, 500)
+    }
+
+    const handleSelectCustomer = (customer: any) => {
+        setSelectedCustomer(customer)
+        setIsEditingCustomer(false)
+        clearErrors()
+
+        const fullName = [customer.firstName, customer.lastName].filter(Boolean).join(' ').trim()
+
+        setValue('telContact', customer.telContact || '')
+        setValue('fullName', fullName)
+        setValue('contactPerson', customer.contactPerson || '')
+        setValue('address', customer.address || '')
+        setValue('taxCode', customer.taxCode || '')
+        setValue('email', customer.email || '')
+        setValue('companyName', customer.companyName || '')
+        setValue('companyTaxCode', customer.companyTaxCode || '')
+        setValue('companyEmail', customer.companyEmail || '')
+        setValue('companyAddress', customer.companyAddress || '')
+
+        setShowCustomerResults(false)
+        // toastSuccess({ keyLang: 'Đã chọn khách hàng' })
+    }
+
+    const updateCustomerMutation = useMutation({
+        mutationFn: (data: any) => customerCatalogApi.update(selectedCustomer.id, data),
+        onSuccess: () => {
+            toastSuccess({ keyLang: 'Cập nhật thông tin thành công' })
+            setIsEditingCustomer(false)
+        }
+    })
+
+    const createCustomerMutation = useMutation({
+        mutationFn: customerCatalogApi.create,
+        onSuccess: () => {
+            toastSuccess({ keyLang: 'Thêm mới khách hàng thành công' })
+        }
+    })
+
+    const updateReceiptMutation = useMutation({
+        mutationFn: ({ id, data }: { id: number; data: any }) => receiptApi.update(id, data),
+        onSuccess: () => {
+            toastSuccess({ keyLang: 'Cập nhật phiếu nhận mẫu thành công' })
+            queryClient.invalidateQueries({ queryKey: ['receipt-get-all'] })
+            setOpen(false)
+        }
+    })
+
+    const handleUpdateCustomer = () => {
+        form.handleSubmit(onSubmit)()
+    }
+
+    const onSubmit: SubmitHandler<CustomerCatalogFormType> = (data) => {
+        const trimmed = data.fullName.trim().replace(/\s+/g, ' ')
+        const parts = trimmed.split(' ')
+        const payload = {
+            ...data,
+            companyImageBase64: data.companyImageBase64,
+            firstName: parts[0],
+            lastName: parts.slice(1).join(' ') ?? '',
+            userId: info?.id,
+            gender: data.gender === 1
+        }
+
+        if (isEditingCustomer && selectedCustomer) {
+            updateCustomerMutation.mutate(payload)
+        } else if (!selectedCustomer) {
+            // Logic save new customer if needed specifically
+        }
+
+        console.log('Customer processed', payload)
+
+        const listReq = currentSamples?.map((item) => {
+            return {
+                srdEmplId: info.employeeId,
+                srdCode: item.srdCode ?? '',
+                srdName: item.srdName ?? '',
+                srdParams: item?.srdParams ?? '',
+                srdState: item?.srdState ?? '',
+                srdNote: item?.srdNote ?? '',
+                servicesId: item?.servicesId
+            }
+        })
+
+        // Determine status:
+        // If approve mode or saveAndApprove -> 4
+        // If regular save -> keep current or 3?
+        // Assuming current logic was forcing to 4, but user wants option.
+        // If status is 3, save should keep 3.
+        let newStatus = allSample?.serviceQuotation?.isActived || 3
+        if (saveAction === 'saveAndApprove' || saveAction === 'approve' || isApprove) {
+            newStatus = 4 // SAMPLE_APPROVED
+        }
+
+        const dataReceipt = {
+            srCode: data.srCode ?? '',
+            srReceivedDate: data.receivedDate,
+            srIssueDate: data.issueDate,
+            srEmplId: info.employeeId,
+            isActived: newStatus,
+            createSampleReceiptDetailRequests: listReq
+        }
+
+        updateReceiptMutation.mutate({
+            data: dataReceipt,
+            id: receiptId
+        })
+    }
+
+    const handleUpdateStatus = async (e: FormEvent<HTMLFormElement>) => {
+        e.preventDefault()
+
+        const isValid = await form.trigger()
+
+        if (!isValid) {
+            const firstErrorField = Object.keys(form.formState.errors)[0]
+            if (firstErrorField) {
+                document.querySelector(`[name="${firstErrorField}"]`)?.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'center'
+                })
+            }
+            return
+        }
+
+        const isApproveAction = saveAction === 'approve' || saveAction === 'saveAndApprove' || isApprove
+
+        openConfirm({
+            title: isApproveAction ? t('Duyệt phiếu nhận mẫu') : t('Xác nhận thay đổi'),
+            actionText: t('Xác nhận'),
+            cancelText: t('Hủy'),
+            description: (
+                <div>
+                    <p>
+                        Bạn có chắc chắn muốn{' '}
+                        <strong className='text-destructive'>{isApproveAction ? 'duyệt' : 'cập nhật'}</strong> phiếu nhận mẫu
+                        này?. Sau khi
+                        {isApproveAction ? ' duyệt' : ' lưu'} sẽ không thể thay đổi.
+                    </p>
+                </div>
+            ),
+
+            onConfirm: () => form.handleSubmit(onSubmit)()
+        })
+    }
+
+    const receivedDate = watch('receivedDate')
+    const issueDate = watch('issueDate')
+
+    useEffect(() => {
+        if (receivedDate && issueDate) {
+            form.trigger('receivedDate')
+        }
+    }, [issueDate])
+
+    useEnterAsTab(formRef, {
+        onActionShortcut: () => setOpen(false),
+        onSubmitShortcut: form.handleSubmit(onSubmit)
+    })
+
+    const handleUpdateField = useCallback((id: number, field: keyof SampleReciveDetailsResType, value: any) => {
+        setCurrentSamples((prev) => prev.map((item) => (item.id === id ? { ...item, [field]: value } : item)))
+    }, [])
+
+    return (
+        <CustomDialog open={open} onOpenChange={setOpen}>
+            <CustomDialogContent
+                className='h-[96vh] gap-0 rounded flex flex-col p-0 [&>button.absolute.right-4.top-4]:hidden'
+                style={{ width: '90vw' }}
+            >
+                <CustomDialogHeader className='flex mb-0 flex-row items-center justify-between p-3 border-b shrink-0'>
+                    <CustomDialogTitle>
+                        {isView ? t('Xem chi tiết phiếu nhận mẫu') : t('Cập nhật phiếu nhận mẫu')}
+                    </CustomDialogTitle>
+
+                    {/* Progress Steps */}
+                    <div className='flex items-center gap-2 mx-auto'>
+                        {['Báo giá', 'Nhận mẫu khách hàng', 'Chuyển mẫu phòng thí nghiệm', 'Trả kêt quả'].map((step, index) => {
+                            const currentStep = 1 // 'Nhận mẫu khách hàng' là bước 2 (index 1)
+                            const isDone = index < currentStep
+                            const isActive = index === currentStep
+
+                            return (
+                                <div key={index} className='flex items-center gap-2'>
+                                    <div
+                                        className={`flex items-center gap-2 px-3 py-1 rounded-full text-sm font-medium transition-colors ${
+                                            isActive
+                                                ? 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300 ring-1 ring-blue-500 ring-offset-1'
+                                                : isDone
+                                                ? 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300'
+                                                : 'text-gray-400'
+                                        }`}
+                                    >
+                                        <span
+                                            className={`flex items-center justify-center w-5 h-5 rounded-full text-xs ${
+                                                isActive
+                                                    ? 'bg-blue-600 text-white'
+                                                    : isDone
+                                                    ? 'bg-green-600 text-white'
+                                                    : 'bg-gray-200 text-gray-400'
+                                            }`}
+                                        >
+                                            {isDone ? <Check className='w-3 h-3' /> : index + 1}
+                                        </span>
+                                        {step}
+                                    </div>
+                                    {index < 3 && (
+                                        <ArrowBigRight
+                                            className={`w-4 h-4 ${isDone || isActive ? 'text-blue-500' : 'text-gray-400'}`}
+                                        />
+                                    )}
+                                </div>
+                            )
+                        })}
+                    </div>
+
+                    {!isView && (
+                        <ButtonsActionForm
+                            onCancel={() => setOpen(false)}
+                            isSaving={updateCustomerMutation.isPending}
+                            saveFormId='receipt-edit-form'
+                            buttons={
+                                isApprove
+                                    ? [
+                                          {
+                                              label: 'Duyệt mẫu',
+                                              type: 'submit',
+                                              color: 'success',
+                                              onClick: () => {
+                                                  setSaveAction('approve')
+                                              }
+                                          }
+                                      ]
+                                    : allSample?.serviceQuotation?.isActived === 3
+                                    ? [
+                                          {
+                                              label: 'Lưu và duyệt',
+                                              type: 'submit',
+                                              color: 'success',
+                                              onClick: () => {
+                                                  setSaveAction('saveAndApprove')
+                                              }
+                                          }
+                                      ]
+                                    : []
+                            }
+                            hideSubmit={isApprove}
+                            onSubmit={() => setSaveAction('save')}
+                        />
+                    )}
+                    {isView && (
+                        <CustomButton type='button' color={'error'} onClick={() => setOpen(false)} mode='soft' size='sm'>
+                            Đóng
+                        </CustomButton>
+                    )}
+                </CustomDialogHeader>
+
+                <div className='flex-1 overflow-scroll bg-[#f9f9f9] dark:bg-[#1e1e1e]'>
+                    <FormProvider {...form}>
+                        <form
+                            className='rounded h-full flex flex-col gap-3'
+                            id='receipt-edit-form'
+                            onSubmit={(e) => handleUpdateStatus(e)}
+                            ref={formRef}
+                        >
+                            <div className='bg-white dark:bg-[#18181B] border-b border-gray-200 dark:border-gray-800 flex-1 flex flex-col pb-20'>
+                                <SampleDetailsTable
+                                    onUpdateField={handleUpdateField}
+                                    isEdit
+                                    samples={currentSamples}
+                                    onClose={() => {}} // No close here
+                                    isView={isView}
+                                    hideActions={true}
+                                    form={<FormReceipt isView={isView} />}
+                                />
+                            </div>
+                        </form>
+                    </FormProvider>
+                </div>
+            </CustomDialogContent>
+        </CustomDialog>
+    )
+}
